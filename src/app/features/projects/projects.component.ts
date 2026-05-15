@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, inject, ChangeDetectorRef} from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
@@ -142,6 +142,7 @@ export class ProjectsComponent implements OnInit {
   private teamService = inject(TeamService);
   private toast = inject(ToastService);
   private router = inject(Router);
+  private cdr = inject(ChangeDetectorRef);
 
   projects: Project[] = [];
   teams: Team[] = [];
@@ -178,11 +179,13 @@ export class ProjectsComponent implements OnInit {
       next: projects => {
         this.projects = projects;
         this.loading = false;
+        this.cdr.detectChanges();
       },
       error: () => {
         this.projects = [];
         this.loading = false;
         this.toast.error('Could not load projects');
+        this.cdr.detectChanges();
       }
     });
   }
