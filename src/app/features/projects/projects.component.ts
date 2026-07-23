@@ -1,20 +1,24 @@
+import { Component, inject, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, inject, ChangeDetectorRef} from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ReactiveFormsModule, FormBuilder, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
-import { MatCardModule } from '@angular/material/card';
-import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
+import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
-import { MatSnackBarModule } from '@angular/material/snack-bar';
-import { Project } from '../../core/models/project.model';
-import { Team } from '../../core/models/team.model';
-import { ProjectService } from '../../core/services/project.service';
-import { TeamService } from '../../core/services/team.service';
-import { ToastService } from '../../core/services/toast.service';
+import { MatDialogModule, MatDialog } from '@angular/material/dialog';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { Store } from '@ngrx/store';
+import { AppState } from '../../store/app.state';
+import { ProjectsActions } from '../../store/projects/projects.actions';
+import { selectProjects, selectProjectsLoading } from '../../store/projects/projects.reducer';
+import { TeamsActions } from '../../store/teams/teams.actions';
+import { selectTeams } from '../../store/teams/teams.reducer';
+import { PageHeaderComponent } from '../../shared/components/page-header/page-header.component';
+import { EmptyStateComponent } from '../../shared/components/empty-state/empty-state.component';
+import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog/confirm-dialog.component';
+import { TimeAgoPipe } from '../../shared/utils/date-format';
 
 @Component({
   selector: 'app-projects',
@@ -23,196 +27,253 @@ import { ToastService } from '../../core/services/toast.service';
     CommonModule,
     ReactiveFormsModule,
     MatButtonModule,
-    MatCardModule,
-    MatFormFieldModule,
     MatIconModule,
+    MatFormFieldModule,
     MatInputModule,
-    MatProgressSpinnerModule,
     MatSelectModule,
-    MatSnackBarModule
+    MatDialogModule,
+    MatProgressSpinnerModule,
+    PageHeaderComponent,
+    EmptyStateComponent,
+    TimeAgoPipe,
   ],
   template: `
-    <main class="page-shell">
-      <section class="page-header">
-        <div>
-          <p class="eyebrow">Workspace</p>
-          <h1>Projects</h1>
-          <p class="subtitle">Plan product work, group tasks, and keep delivery visible.</p>
+    <div class="page-shell animate-in">
+      <app-page-header
+        eyebrow="Workspace"
+        title="Projects"
+        subtitle="Plan product work, group tasks, and keep delivery visible.">
+        <button mat-raised-button color="primary" (click)="showCreateForm = !showCreateForm">
+          <mat-icon>{{ showCreateForm ? 'close' : 'add' }}</mat-icon>
+          {{ showCreateForm ? 'Cancel' : 'New Project' }}
+        </button>
+      </app-page-header>
+
+      <!-- Create Form -->
+      <div class="create-panel animate-in" *ngIf="showCreateForm">
+        <h3>Create Project</h3>
+        <form [formGroup]="form" (ngSubmit)="createProject()" class="create-form">
+          <mat-form-field appearance="outline">
+            <mat-label>Team</mat-label>
+            <mat-select formControlName="teamId">
+              <mat-option *ngFor="let team of teams$ | async" [value]="team.id">{{ team.name }}</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Project Name</mat-label>
+            <input matInput formControlName="name" placeholder="e.g., DevBoard">
+            <mat-error>Name is required</mat-error>
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="key-field">
+            <mat-label>Key</mat-label>
+            <input matInput formControlName="key" maxlength="10" placeholder="DEV">
+            <mat-error>Key is required</mat-error>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Description</mat-label>
+            <textarea matInput formControlName="description" rows="2"></textarea>
+          </mat-form-field>
+          <button mat-raised-button color="primary" type="submit" [disabled]="form.invalid || (loading$ | async)">
+            <mat-spinner *ngIf="loading$ | async" diameter="18"></mat-spinner>
+            <mat-icon *ngIf="!(loading$ | async)">add</mat-icon>
+            {{ (loading$ | async) ? 'Creating...' : 'Create' }}
+          </button>
+        </form>
+      </div>
+
+      <!-- Projects Grid -->
+      <div class="projects-list">
+        <div *ngIf="(loading$ | async) && projects.length === 0" class="loading-state">
+          <mat-spinner diameter="32"></mat-spinner>
+          <span>Loading projects...</span>
         </div>
-      </section>
 
-      <section class="project-grid">
-        <mat-card class="create-card">
-          <mat-card-header>
-            <mat-card-title>Create project</mat-card-title>
-            <mat-card-subtitle>Projects are created inside your team workspace.</mat-card-subtitle>
-          </mat-card-header>
-          <mat-card-content>
-            <form [formGroup]="form" (ngSubmit)="createProject()" class="project-form">
-              <mat-form-field appearance="outline">
-                <mat-label>Team</mat-label>
-                <mat-select formControlName="teamId">
-                  <mat-option *ngFor="let team of teams" [value]="team.id">{{ team.name }}</mat-option>
-                </mat-select>
-              </mat-form-field>
+        <app-empty-state
+          *ngIf="!((loading$ | async)) && projects.length === 0"
+          icon="folder_open"
+          title="No projects yet"
+          description="Create your first project to start organizing your work.">
+        </app-empty-state>
 
-              <div class="form-row">
-                <mat-form-field appearance="outline">
-                  <mat-label>Name</mat-label>
-                  <input matInput formControlName="name" placeholder="DevBoard">
-                </mat-form-field>
-                <mat-form-field appearance="outline" class="key-field">
-                  <mat-label>Key</mat-label>
-                  <input matInput formControlName="key" maxlength="10" placeholder="DEV">
-                </mat-form-field>
-              </div>
-
-              <mat-form-field appearance="outline">
-                <mat-label>Description</mat-label>
-                <textarea matInput formControlName="description" rows="3"></textarea>
-              </mat-form-field>
-
-              <button mat-raised-button color="primary" type="submit" [disabled]="form.invalid || saving">
-                <mat-spinner *ngIf="saving" diameter="18"></mat-spinner>
-                <mat-icon *ngIf="!saving">add</mat-icon>
-                <span>{{ saving ? 'Creating...' : 'Create project' }}</span>
-              </button>
-            </form>
-          </mat-card-content>
-        </mat-card>
-
-        <section class="project-list">
-          <div *ngIf="loading" class="state">
-            <mat-spinner diameter="32"></mat-spinner>
-            <span>Loading projects...</span>
+        <div class="project-card animate-in" *ngFor="let project of projects; let i = index" [style.animation-delay]="(i * 50) + 'ms'">
+          <div class="project-key" (click)="openProject(project)">
+            {{ project.key }}
           </div>
-
-          <div *ngIf="!loading && projects.length === 0" class="state empty">
-            <mat-icon>folder_open</mat-icon>
-            <span>No projects yet. Create the first one to start the board.</span>
+          <div class="project-body" (click)="openProject(project)">
+            <h3>{{ project.name }}</h3>
+            <p>{{ project.description || 'No description provided.' }}</p>
+            <span class="project-meta">Created {{ project.createdAt | timeAgo }}</span>
           </div>
-
-          <mat-card *ngFor="let project of projects" class="project-card">
-            <mat-card-content>
-              <div class="project-key">{{ project.key }}</div>
-              <div class="project-body">
-                <h2>{{ project.name }}</h2>
-                <p>{{ project.description || 'No description yet.' }}</p>
-                <span>Created {{ project.createdAt | date:'mediumDate' }}</span>
-              </div>
-              <button mat-icon-button aria-label="Open project tasks" (click)="openTasks(project)">
-                <mat-icon>arrow_forward</mat-icon>
-              </button>
-            </mat-card-content>
-          </mat-card>
-        </section>
-      </section>
-    </main>
+          <div class="project-actions">
+            <button mat-icon-button color="primary" (click)="openProject(project)" matTooltip="Open">
+              <mat-icon>arrow_forward</mat-icon>
+            </button>
+            <button mat-icon-button (click)="deleteProject(project)" matTooltip="Delete">
+              <mat-icon>delete_outline</mat-icon>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   `,
   styles: [`
-    .page-shell { min-height: 100vh; padding: 28px; background: #f6f7fb; color: #192033; }
-    .page-header { display: flex; justify-content: space-between; align-items: flex-end; margin: 0 auto 24px; max-width: 1180px; }
-    .eyebrow { margin: 0 0 6px; font-size: 12px; font-weight: 700; color: #4f46e5; text-transform: uppercase; }
-    h1 { margin: 0; font-size: 32px; font-weight: 700; letter-spacing: 0; }
-    .subtitle { margin: 8px 0 0; color: #667085; }
-    .project-grid { display: grid; grid-template-columns: 380px 1fr; gap: 24px; max-width: 1180px; margin: 0 auto; align-items: start; }
-    mat-card { border-radius: 8px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08); }
-    .project-form { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; }
-    .form-row { display: grid; grid-template-columns: 1fr 110px; gap: 12px; }
-    button[type="submit"] { height: 44px; display: inline-flex; align-items: center; gap: 8px; justify-content: center; }
-    .project-list { display: grid; gap: 14px; }
-    .project-card mat-card-content { display: grid; grid-template-columns: 72px 1fr 44px; gap: 18px; align-items: center; padding: 18px; }
-    .project-key { width: 56px; height: 56px; border-radius: 8px; display: grid; place-items: center; background: #111827; color: #fff; font-weight: 800; }
-    .project-body h2 { margin: 0; font-size: 18px; font-weight: 700; }
-    .project-body p { margin: 4px 0 10px; color: #667085; }
-    .project-body span { font-size: 12px; color: #98a2b3; }
-    .state { min-height: 220px; display: grid; place-items: center; gap: 10px; color: #667085; background: #fff; border: 1px dashed #d0d5dd; border-radius: 8px; }
-    .empty mat-icon { font-size: 36px; width: 36px; height: 36px; color: #98a2b3; }
-    @media (max-width: 860px) {
-      .page-shell { padding: 18px; }
-      .project-grid { grid-template-columns: 1fr; }
-      .form-row { grid-template-columns: 1fr; }
-      .project-card mat-card-content { grid-template-columns: 56px 1fr 40px; gap: 12px; }
+    .page-shell { padding: 32px; max-width: 1200px; margin: 0 auto; }
+
+    .create-panel {
+      background: white;
+      border: 1px solid #e5e7eb;
+      border-radius: 16px;
+      padding: 24px;
+      margin-bottom: 32px;
     }
-  `]
+    :host-context(.dark-theme) .create-panel {
+      background: #1e1e2e;
+      border-color: #313244;
+    }
+    .create-panel h3 { margin: 0 0 16px; font-size: 16px; font-weight: 600; }
+    .create-form {
+      display: grid;
+      grid-template-columns: 1fr 1fr 120px;
+      gap: 12px;
+      align-items: start;
+    }
+    .create-form mat-form-field:last-of-type {
+      grid-column: 1 / -1;
+    }
+    .create-form button {
+      grid-column: 1 / -1;
+      height: 48px;
+      width: fit-content;
+      justify-self: end;
+    }
+
+    .projects-list { display: flex; flex-direction: column; gap: 12px; }
+
+    .project-card {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      background: white;
+      border: 1px solid #e5e7eb;
+      border-radius: 14px;
+      padding: 20px;
+      transition: all 0.2s;
+    }
+    :host-context(.dark-theme) .project-card {
+      background: #1e1e2e;
+      border-color: #313244;
+    }
+    .project-card:hover {
+      box-shadow: 0 4px 16px rgba(0,0,0,0.06);
+      transform: translateY(-1px);
+    }
+
+    .project-key {
+      width: 56px;
+      height: 56px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #0f172a, #1e293b);
+      color: white;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 14px;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: transform 0.2s;
+    }
+    .project-key:hover { transform: scale(1.05); }
+
+    .project-body { flex: 1; min-width: 0; cursor: pointer; }
+    .project-body h3 { margin: 0 0 4px; font-size: 16px; font-weight: 600; color: #0f172a; }
+    :host-context(.dark-theme) .project-body h3 { color: #e2e8f0; }
+    .project-body p {
+      margin: 0 0 8px;
+      font-size: 13px;
+      color: #64748b;
+      line-height: 1.5;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .project-meta { font-size: 11px; color: #94a3b8; }
+
+    .project-actions { display: flex; gap: 4px; }
+
+    .loading-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      padding: 48px;
+      color: #64748b;
+    }
+
+    @media (max-width: 768px) {
+      .create-form { grid-template-columns: 1fr; }
+      .project-card { flex-direction: column; align-items: flex-start; }
+    }
+  `],
 })
 export class ProjectsComponent implements OnInit {
+  private store = inject(Store<AppState>);
   private fb = inject(FormBuilder);
-  private projectService = inject(ProjectService);
-  private teamService = inject(TeamService);
-  private toast = inject(ToastService);
   private router = inject(Router);
-  private cdr = inject(ChangeDetectorRef);
+  private dialog = inject(MatDialog);
 
-  projects: Project[] = [];
-  teams: Team[] = [];
-  loading = true;
-  saving = false;
+  projects: any[] = [];
+  teams$ = this.store.select(selectTeams);
+  loading$ = this.store.select(selectProjectsLoading);
+  showCreateForm = false;
 
   form = this.fb.group({
     teamId: ['', Validators.required],
     name: ['', [Validators.required, Validators.maxLength(100)]],
     key: ['', [Validators.required, Validators.maxLength(10)]],
-    description: ['']
+    description: [''],
   });
 
   ngOnInit() {
-    this.loadTeams();
-    this.loadProjects();
-  }
-
-  loadTeams() {
-    this.teamService.getAll().subscribe({
-      next: teams => {
-        this.teams = teams;
-        if (teams.length > 0 && !this.form.value.teamId) {
-          this.form.patchValue({ teamId: teams[0].id });
-        }
-      },
-      error: () => this.toast.error('Could not load teams')
-    });
-  }
-
-  loadProjects() {
-    this.loading = true;
-    this.projectService.getAll().subscribe({
-      next: projects => {
-        this.projects = projects;
-        this.loading = false;
-        this.cdr.detectChanges();
-      },
-      error: () => {
-        this.projects = [];
-        this.loading = false;
-        this.toast.error('Could not load projects');
-        this.cdr.detectChanges();
-      }
-    });
+    this.store.dispatch(ProjectsActions.loadProjects({}));
+    this.store.dispatch(TeamsActions.loadTeams());
+    this.store.select(selectProjects).subscribe((projects) => (this.projects = projects));
   }
 
   createProject() {
     if (this.form.invalid) return;
-    const value = this.form.getRawValue();
-    this.saving = true;
-    this.projectService.create(value.teamId!, {
-      name: value.name!,
-      key: value.key!.trim().toUpperCase(),
-      description: value.description || undefined
-    }).subscribe({
-      next: project => {
-        this.projects = [project, ...this.projects];
-        this.form.patchValue({ name: '', key: '', description: '' });
-        this.saving = false;
-        this.toast.success('Project created');
-      },
-      error: () => {
-        this.saving = false;
-        this.toast.error('Could not create project');
-      }
-    });
+    const { teamId, name, key, description } = this.form.value;
+    this.store.dispatch(
+      ProjectsActions.createProject({
+        teamId: teamId!,
+        name: name!,
+        key: key!.toUpperCase(),
+        description: description || undefined,
+      }),
+    );
+    this.form.reset();
+    this.showCreateForm = false;
   }
 
-  openTasks(project: Project) {
-    this.router.navigate(['/tasks'], { queryParams: { projectId: project.id } });
+  openProject(project: any) {
+    this.router.navigate(['/projects', project.id]);
+  }
+
+  deleteProject(project: any) {
+    const dialogRef = this.dialog.open(ConfirmDialogComponent, {
+      data: {
+        title: 'Delete Project',
+        message: `Are you sure you want to delete "${project.name}"? All tasks in this project will be affected.`,
+        confirmText: 'Delete',
+        confirmColor: 'warn',
+        icon: 'delete',
+        variant: 'danger',
+      },
+    });
+
+    dialogRef.afterClosed().subscribe((confirmed) => {
+      if (confirmed) {
+        this.store.dispatch(ProjectsActions.deleteProject({ id: project.id }));
+      }
+    });
   }
 }

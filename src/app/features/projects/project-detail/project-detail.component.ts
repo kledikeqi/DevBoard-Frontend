@@ -1,205 +1,202 @@
 import { Component, inject, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
-import { ProjectService } from '../../../core/services/project.service';
-import { TaskService } from '../../../core/services/task.service';
-import { ToastService } from '../../../core/services/toast.service';
-import { Project } from '../../../core/models/project.model';
-import { Task } from '../../../core/models/task.model';
-
-import { MatCardModule } from '@angular/material/card';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatTableModule } from '@angular/material/table';
-import { MatChipsModule } from '@angular/material/chips';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatDividerModule } from '@angular/material/divider';
-import { MatTooltipModule } from '@angular/material/tooltip';
+import { MatDialogModule, MatDialog } from '@angular/material/dialog';
+import { ProjectService } from '../../../core/services/project.service';
+import { TaskService } from '../../../core/services/task.service';
+import { Project } from '../../../core/models/project.model';
+import { Task } from '../../../core/models/task.model';
+import { PageHeaderComponent } from '../../../shared/components/page-header/page-header.component';
+import { StatCardComponent } from '../../../shared/components/stat-card/stat-card.component';
+import { EmptyStateComponent } from '../../../shared/components/empty-state/empty-state.component';
+import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
+import { ToastService } from '../../../core/services/toast.service';
 
 @Component({
   selector: 'app-project-detail',
   standalone: true,
   imports: [
     CommonModule,
-    MatCardModule,
     MatButtonModule,
     MatIconModule,
-    MatTableModule,
-    MatChipsModule,
     MatProgressSpinnerModule,
-    MatDividerModule,
-    MatTooltipModule
+    MatDialogModule,
+    PageHeaderComponent,
+    StatCardComponent,
+    EmptyStateComponent,
   ],
   template: `
-    <div class="project-detail-container">
-      <!-- Header -->
-      <header class="project-header">
-        <button mat-icon-button (click)="goBack()" matTooltip="Back to projects">
+    <div class="detail-container animate-in">
+      <app-page-header
+        [eyebrow]="project?.key || ''"
+        [title]="project?.name || 'Loading...'"
+        [subtitle]="project?.description || ''">
+        <button mat-stroked-button (click)="goBack()">
           <mat-icon>arrow_back</mat-icon>
+          Back
         </button>
-        <div class="header-info">
-          <h1 class="project-name">{{ project?.name || 'Loading...' }}</h1>
-          <span class="project-key">{{ project?.key }}</span>
-          <p class="project-desc">{{ project?.description || 'No description provided.' }}</p>
-        </div>
-        <div class="header-actions">
-          <button mat-stroked-button (click)="editProject()">
-            <mat-icon>edit</mat-icon> Edit
-          </button>
-          <button mat-raised-button color="primary" (click)="createTask()">
-            <mat-icon>add</mat-icon> New Task
-          </button>
-        </div>
-      </header>
+        <button mat-raised-button color="primary" (click)="createTask()">
+          <mat-icon>add</mat-icon>
+          New Task
+        </button>
+      </app-page-header>
 
       <!-- Stats -->
       <section class="stats-row">
-        <mat-card class="stat-chip">
-          <span class="stat-value">{{ tasks.length }}</span>
-          <span class="stat-label">Total Tasks</span>
-        </mat-card>
-        <mat-card class="stat-chip progress">
-          <span class="stat-value">{{ inProgressCount }}</span>
-          <span class="stat-label">In Progress</span>
-        </mat-card>
-        <mat-card class="stat-chip done">
-          <span class="stat-value">{{ completedCount }}</span>
-          <span class="stat-label">Completed</span>
-        </mat-card>
+        <app-stat-card
+          icon="task_alt"
+          [value]="tasks.length"
+          label="Total Tasks"
+          gradient="linear-gradient(135deg, #6366f1, #8b5cf6)">
+        </app-stat-card>
+        <app-stat-card
+          icon="pending"
+          [value]="inProgressCount"
+          label="In Progress"
+          gradient="linear-gradient(135deg, #f59e0b, #f97316)">
+        </app-stat-card>
+        <app-stat-card
+          icon="check_circle"
+          [value]="completedCount"
+          label="Completed"
+          gradient="linear-gradient(135deg, #10b981, #06b6d4)">
+        </app-stat-card>
+        <app-stat-card
+          icon="percent"
+          [value]="completionPercent + '%'"
+          label="Completion"
+          gradient="linear-gradient(135deg, #ec4899, #f43f5e)">
+        </app-stat-card>
       </section>
 
-      <!-- Task Table -->
-      <mat-card class="tasks-card">
-        <mat-card-header>
-          <mat-card-title>Tasks</mat-card-title>
-        </mat-card-header>
-        <mat-divider></mat-divider>
-        
-        <div class="table-wrapper">
-          <!-- Loading State -->
-          <div *ngIf="loading" class="loading-state">
-            <mat-spinner diameter="40"></mat-spinner>
-            <span>Loading tasks...</span>
-          </div>
+      <!-- Loading -->
+      <div *ngIf="loading" class="loading-state">
+        <mat-spinner diameter="36"></mat-spinner>
+        <span>Loading tasks...</span>
+      </div>
 
-          <!-- Empty State -->
-          <div *ngIf="!loading && tasks.length === 0" class="empty-state">
-            <mat-icon>inbox</mat-icon>
-            <h3>No tasks yet</h3>
-            <p>Create your first task to get started.</p>
-            <button mat-raised-button color="primary" (click)="createTask()">
-              <mat-icon>add</mat-icon> Add Task
+      <!-- Empty -->
+      <app-empty-state
+        *ngIf="!loading && tasks.length === 0"
+        icon="inbox"
+        title="No tasks yet"
+        description="Create your first task to get started.">
+        <button mat-raised-button color="primary" (click)="createTask()">
+          <mat-icon>add</mat-icon> Add Task
+        </button>
+      </app-empty-state>
+
+      <!-- Task List -->
+      <div class="task-list" *ngIf="!loading && tasks.length > 0">
+        <div class="task-row" *ngFor="let task of tasks">
+          <div class="task-left">
+            <div class="task-status-dot status-{{ task.status.toLowerCase() }}"></div>
+            <div class="task-info">
+              <span class="task-title">{{ task.title }}</span>
+              <span class="task-project">{{ task.projectName || project?.name }}</span>
+            </div>
+          </div>
+          <div class="task-middle">
+            <span class="status-badge status-{{ task.status.toLowerCase() }}">{{ formatStatus(task.status) }}</span>
+            <span class="priority-badge priority-{{ task.priority.toLowerCase() }}">{{ task.priority }}</span>
+          </div>
+          <div class="task-right">
+            <span class="task-due" *ngIf="task.dueDate">{{ task.dueDate | date:'MMM d' }}</span>
+            <span class="task-due" *ngIf="!task.dueDate">—</span>
+            <button mat-icon-button (click)="deleteTask(task)">
+              <mat-icon>delete_outline</mat-icon>
             </button>
           </div>
-
-          <!-- Task Table -->
-          <table mat-table [dataSource]="tasks" *ngIf="!loading && tasks.length > 0">
-            <!-- Title Column -->
-            <ng-container matColumnDef="title">
-              <th mat-header-cell *matHeaderCellDef> Title </th>
-              <td mat-cell *matCellDef="let task">
-                <span class="task-title">{{ task.title }}</span>
-                <span class="task-id">{{ task.id | slice:0:8 }}</span>
-              </td>
-            </ng-container>
-
-            <!-- Status Column -->
-            <ng-container matColumnDef="status">
-              <th mat-header-cell *matHeaderCellDef> Status </th>
-              <td mat-cell *matCellDef="let task">
-                <mat-chip class="status-chip status-{{ task.status.toLowerCase() }}">
-                  {{ task.status | titlecase }}
-                </mat-chip>
-              </td>
-            </ng-container>
-
-            <!-- Priority Column -->
-            <ng-container matColumnDef="priority">
-              <th mat-header-cell *matHeaderCellDef> Priority </th>
-              <td mat-cell *matCellDef="let task">
-                <mat-chip class="priority-chip priority-{{ task.priority.toLowerCase() }}">
-                  {{ task.priority | titlecase }}
-                </mat-chip>
-              </td>
-            </ng-container>
-
-            <!-- Assignee Column -->
-            <ng-container matColumnDef="assignee">
-              <th mat-header-cell *matHeaderCellDef> Assignee </th>
-              <td mat-cell *matCellDef="let task">
-                {{ task.assignedToId ? 'User #' + (task.assignedToId | slice:0:4) : 'Unassigned' }}
-              </td>
-            </ng-container>
-
-            <!-- Due Date Column -->
-            <ng-container matColumnDef="dueDate">
-              <th mat-header-cell *matHeaderCellDef> Due Date </th>
-              <td mat-cell *matCellDef="let task">
-                {{ task.dueDate ? (task.dueDate | date:'shortDate') : '—' }}
-              </td>
-            </ng-container>
-
-            <!-- Actions Column -->
-            <ng-container matColumnDef="actions">
-              <th mat-header-cell *matHeaderCellDef class="actions-header"> Actions </th>
-              <td mat-cell *matCellDef="let task" class="actions-cell">
-                <button mat-icon-button color="primary" (click)="viewTask(task.id)" matTooltip="View details">
-                  <mat-icon>visibility</mat-icon>
-                </button>
-                <button mat-icon-button (click)="deleteTask(task.id)" matTooltip="Delete task">
-                  <mat-icon>delete_outline</mat-icon>
-                </button>
-              </td>
-            </ng-container>
-
-            <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
-            <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
-          </table>
         </div>
-      </mat-card>
+      </div>
     </div>
   `,
   styles: [`
-    .project-detail-container { max-width: 1200px; margin: 0 auto; padding: 24px; }
-    .project-header { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 24px; }
-    .header-info { flex: 1; }
-    .project-name { margin: 0 0 4px; font-size: 28px; font-weight: 600; color: #1a1a2e; }
-    .project-key { display: inline-block; background: #e3f2fd; color: #0d47a1; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; margin-bottom: 8px; }
-    .project-desc { margin: 0; color: #666; font-size: 14px; }
-    .header-actions { display: flex; gap: 8px; }
-    
-    .stats-row { display: flex; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
-    .stat-chip { padding: 16px 24px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; min-width: 120px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
-    .stat-value { font-size: 24px; font-weight: 700; color: #1a1a2e; }
-    .stat-label { font-size: 12px; color: #888; margin-top: 4px; }
-    .stat-chip.progress .stat-value { color: #1976d2; }
-    .stat-chip.done .stat-value { color: #2e7d32; }
-    
-    .tasks-card { border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
-    .table-wrapper { padding: 0 16px 16px; }
-    .loading-state, .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 48px 0; color: #888; }
-    .empty-state mat-icon { font-size: 48px; width: 48px; height: 48px; margin-bottom: 16px; color: #ccc; }
-    .empty-state h3 { margin: 8px 0 4px; color: #333; }
-    .empty-state p { margin: 0 0 16px; }
-    
-    .task-title { font-weight: 500; color: #1a1a2e; }
-    .task-id { display: block; font-size: 11px; color: #999; font-family: monospace; }
-    .status-chip, .priority-chip { font-size: 11px; height: 24px; }
-    .status-backlog { background: #e0e0e0; color: #555; }
-    .status-todo { background: #fff3e0; color: #e65100; }
-    .status-in_progress { background: #e3f2fd; color: #0d47a1; }
-    .status-review { background: #f3e5f5; color: #4a148c; }
-    .status-done { background: #e8f5e9; color: #1b5e20; }
-    .priority-low { background: #e8f5e9; color: #2e7d32; }
-    .priority-medium { background: #fff8e1; color: #f57f17; }
-    .priority-high { background: #fbe9e7; color: #d84315; }
-    .priority-critical { background: #ffebee; color: #c62828; }
-    
-    .actions-header { text-align: right; }
-    .actions-cell { text-align: right; }
-    button { position: relative; }
-    mat-spinner { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); }
-  `]
+    .detail-container { padding: 32px; max-width: 1200px; margin: 0 auto; }
+
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+      margin-bottom: 32px;
+    }
+
+    .task-list {
+      background: white;
+      border: 1px solid #e5e7eb;
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    :host-context(.dark-theme) .task-list {
+      background: #1e1e2e;
+      border-color: #313244;
+    }
+
+    .task-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 20px;
+      border-bottom: 1px solid #f1f5f9;
+      transition: background 0.15s;
+    }
+    :host-context(.dark-theme) .task-row { border-bottom-color: #313244; }
+    .task-row:hover { background: #f8fafc; }
+    :host-context(.dark-theme) .task-row:hover { background: #181825; }
+    .task-row:last-child { border-bottom: none; }
+
+    .task-left { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+    .task-status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .task-status-dot.status-todo { background: #f59e0b; }
+    .task-status-dot.status-in_progress { background: #3b82f6; }
+    .task-status-dot.status-review { background: #8b5cf6; }
+    .task-status-dot.status-done { background: #10b981; }
+    .task-status-dot.status-backlog { background: #94a3b8; }
+
+    .task-info { display: flex; flex-direction: column; min-width: 0; }
+    .task-title { font-size: 14px; font-weight: 500; color: #0f172a; }
+    :host-context(.dark-theme) .task-title { color: #e2e8f0; }
+    .task-project { font-size: 11px; color: #94a3b8; }
+
+    .task-middle { display: flex; gap: 8px; margin: 0 16px; }
+
+    .task-right { display: flex; align-items: center; gap: 8px; }
+    .task-due { font-size: 12px; color: #64748b; }
+
+    .status-badge, .priority-badge {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+    .status-backlog { background: #f1f5f9; color: #64748b; }
+    .status-todo { background: #fef3c7; color: #92400e; }
+    .status-in_progress { background: #dbeafe; color: #1e40af; }
+    .status-review { background: #ede9fe; color: #5b21b6; }
+    .status-done { background: #d1fae5; color: #065f46; }
+    .priority-low { background: #d1fae5; color: #065f46; }
+    .priority-medium { background: #dbeafe; color: #1e40af; }
+    .priority-high { background: #fef3c7; color: #92400e; }
+    .priority-critical { background: #fee2e2; color: #991b1b; }
+
+    .loading-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      padding: 48px;
+      color: #64748b;
+    }
+  `],
 })
 export class ProjectDetailComponent implements OnInit {
   private route = inject(ActivatedRoute);
@@ -207,83 +204,76 @@ export class ProjectDetailComponent implements OnInit {
   private projectService = inject(ProjectService);
   private taskService = inject(TaskService);
   private toast = inject(ToastService);
+  private dialog = inject(MatDialog);
 
   project: Project | null = null;
   tasks: Task[] = [];
   loading = true;
-  displayedColumns: string[] = ['title', 'status', 'priority', 'assignee', 'dueDate', 'actions'];
+
+  get inProgressCount(): number {
+    return this.tasks.filter((t) => t.status === 'IN_PROGRESS').length;
+  }
+  get completedCount(): number {
+    return this.tasks.filter((t) => t.status === 'DONE').length;
+  }
+  get completionPercent(): number {
+    return this.tasks.length > 0 ? Math.round((this.completedCount / this.tasks.length) * 100) : 0;
+  }
 
   ngOnInit() {
-    this.route.paramMap.subscribe(params => {
+    this.route.paramMap.subscribe((params) => {
       const projectId = params.get('id');
-      if (projectId) {
-        this.loadProjectData(projectId);
-      }
+      if (projectId) this.loadProjectData(projectId);
     });
+  }
+
+  formatStatus(status: string): string {
+    return status.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
   }
 
   private loadProjectData(projectId: string) {
     this.loading = true;
-    
-    // Load project details
     this.projectService.getById(projectId).subscribe({
       next: (project) => {
         this.project = project;
-        // Load tasks for this project
         this.taskService.getAll({ projectId }).subscribe({
-          next: (tasks) => {
-            this.tasks = tasks;
-            this.loading = false;
-          },
-          error: () => {
-            this.tasks = [];
-            this.loading = false;
-            this.toast.error('Failed to load tasks');
-          }
+          next: (tasks) => { this.tasks = tasks; this.loading = false; },
+          error: () => { this.tasks = []; this.loading = false; this.toast.error('Failed to load tasks'); },
         });
       },
       error: (err) => {
         this.loading = false;
         this.toast.error(err.error?.message || 'Project not found');
         this.router.navigate(['/projects']);
-      }
+      },
     });
   }
 
-  get inProgressCount(): number {
-    return this.tasks.filter(t => t.status === 'IN_PROGRESS').length;
-  }
+  goBack() { this.router.navigate(['/projects']); }
+  createTask() { this.router.navigate(['/tasks'], { queryParams: { projectId: this.project?.id } }); }
 
-  get completedCount(): number {
-    return this.tasks.filter(t => t.status === 'DONE').length;
-  }
+  deleteTask(task: Task) {
+    const dialogRef = this.dialog.open(ConfirmDialogComponent, {
+      data: {
+        title: 'Delete Task',
+        message: `Delete "${task.title}"? This cannot be undone.`,
+        confirmText: 'Delete',
+        confirmColor: 'warn',
+        icon: 'delete',
+        variant: 'danger',
+      },
+    });
 
-  goBack() {
-    this.router.navigate(['/projects']);
-  }
-
-  createTask() {
-    // Navigate to task creation with projectId pre-filled
-    this.router.navigate(['/tasks/new'], { queryParams: { projectId: this.project?.id } });
-  }
-
-  editProject() {
-    this.router.navigate(['/projects', this.project?.id, 'edit']);
-  }
-
-  viewTask(taskId: string) {
-    this.router.navigate(['/tasks', taskId]);
-  }
-
-  deleteTask(taskId: string) {
-    if (confirm('Are you sure you want to delete this task?')) {
-      this.taskService.delete(taskId).subscribe({
-        next: () => {
-          this.tasks = this.tasks.filter(t => t.id !== taskId);
-          this.toast.success('Task deleted');
-        },
-        error: () => this.toast.error('Failed to delete task')
-      });
-    }
+    dialogRef.afterClosed().subscribe((confirmed) => {
+      if (confirmed) {
+        this.taskService.delete(task.id).subscribe({
+          next: () => {
+            this.tasks = this.tasks.filter((t) => t.id !== task.id);
+            this.toast.success('Task deleted');
+          },
+          error: () => this.toast.error('Failed to delete task'),
+        });
+      }
+    });
   }
 }
